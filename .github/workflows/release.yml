@@ -19,16 +19,13 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to publish and verify, e.g. 0.12.4'
-        required: true
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.ref_type == 'tag'  # imani-deploy#831: publish only from a tag, never a branch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -63,7 +60,7 @@ jobs:
 
       - name: Check the tag matches the pom version
         env:
-          VERSION: ${{ inputs.version || github.ref_name }}
+          VERSION: ${{ github.ref_name }}
         run: |
           want="${VERSION#v}"
           # Read the version from the XML rather than asking Maven. help:evaluate has to
@@ -108,6 +105,10 @@ jobs:
           </settings>
           EOF
 
+      - name: Refuse if this version is already on the registry (imani-deploy#831)
+        # Anonymous HEAD on every deployable module's pom. Anything but 404 refuses (fails closed).
+        run: python3 .github/scripts/check-not-published.py
+
       # gpg.skip matches how cashu-mint releases: Reposilite does not require signatures,
       # and a signing key that is configured but unused fails the build for no benefit.
       - name: Build and deploy to Reposilite
@@ -121,7 +122,7 @@ jobs:
       # without anyone noticing for seven months.
       - name: Verify the artifacts are resolvable
         env:
-          VERSION: ${{ inputs.version || github.ref_name }}
+          VERSION: ${{ github.ref_name }}
         run: python3 .github/scripts/verify-published.py
 
       - name: Create GitHub release
